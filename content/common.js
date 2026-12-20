@@ -4,6 +4,9 @@
 (() => {
 	const BUTTON_ATTR = "data-rta-fan-art-button";
 
+	// API (POST /fan-art) に送る service の値と、ダイアログでの表示名。
+	const SERVICE_LABELS = {x: "X", bluesky: "Bluesky"};
+
 	// 本文やユーザー名の取り出し用。絵文字は <img alt="😀"> なので alt を拾う。
 	const textOf = (node) => {
 		let out = "";
@@ -145,7 +148,7 @@
 
 	/**
 	 * 確認ダイアログを開く。
-	 * load は {service, name, userId, text, images: [{url, thumb}]} を返す (Promise 可)。
+	 * load は {service ("x" | "bluesky"), name, userId, text, images: [{url, thumb}]} を返す (Promise 可)。
 	 * 登録に成功したら onRegistered を呼ぶ。
 	 */
 	const openDialog = async (load, onRegistered) => {
@@ -234,7 +237,9 @@
 					nameInput,
 				]),
 				el("label", {className: "field"}, [
-					el("span", {textContent: `ユーザーID (${data.service})`}),
+					el("span", {
+						textContent: `ユーザーID (${SERVICE_LABELS[data.service]})`,
+					}),
 					userIdInput,
 				]),
 			]),

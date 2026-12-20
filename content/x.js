@@ -55,7 +55,7 @@
 			}
 		}
 
-		return {service: "X(twitter)", name, userId, text, images};
+		return {service: "x", name, userId, text, images};
 	};
 
 	const attach = () => {

@@ -37,7 +37,7 @@
 		if (!result?.ok) {
 			throw new Error(result?.message ?? "不明なエラー");
 		}
-		return {service: "Bluesky", ...result.post};
+		return {service: "bluesky", ...result.post};
 	};
 
 	// いいねボタンから親をたどって、返信ボタンも含む要素 (アクション欄) を探す。
