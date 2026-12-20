@@ -10,20 +10,36 @@
 	const CONTAINER_SELECTOR =
 		'[data-testid^="feedItem-by-"], [data-testid^="postThreadItem-by-"]';
 
+	// 投稿自身へのリンク (投稿日時の表示)。本文中のリンクやリンクカードが別の投稿を
+	// 指していることがあるので、日時のツールチップが付いたリンクだけを見る。
+	const PERMALINK_SELECTOR = 'a[data-tooltip][href*="/post/"]';
+
+	const parsePostPath = (path) => {
+		const match = POST_PATH.exec(path);
+		return match && {actor: decodeURIComponent(match[1]), rkey: match[2]};
+	};
+
+	// いいねボタンから、投稿全体を囲む要素を探す。
+	const findContainer = (likeButton) => {
+		const container = likeButton.closest(CONTAINER_SELECTOR);
+		if (container) {
+			return container;
+		}
+		// 検索結果などの投稿には data-testid が無く、投稿全体が role="link" になっている。
+		const link = likeButton.closest('[role="link"]');
+		return link?.querySelector(PERMALINK_SELECTOR) ? link : null;
+	};
+
 	// 投稿の要素から {actor, rkey} を探す。actor は handle か DID。
 	const findPostRef = (container) => {
-		const testId = container.getAttribute("data-testid");
-		const handle = testId.slice(testId.indexOf("-by-") + "-by-".length);
-		for (const link of container.querySelectorAll('a[href*="/post/"]')) {
-			const match = POST_PATH.exec(link.getAttribute("href"));
-			if (match && decodeURIComponent(match[1]) === handle) {
-				return {actor: handle, rkey: match[2]};
-			}
+		const permalink = container.querySelector(PERMALINK_SELECTOR);
+		if (permalink) {
+			return parsePostPath(permalink.getAttribute("href"));
 		}
 		// スレッド表示の親投稿には自分へのリンクが無いので、ページの URL を使う。
-		const match = POST_PATH.exec(location.pathname);
-		if (match && testId.startsWith("postThreadItem-by-")) {
-			return {actor: decodeURIComponent(match[1]), rkey: match[2]};
+		const testId = container.getAttribute("data-testid") ?? "";
+		if (testId.startsWith("postThreadItem-by-")) {
+			return parsePostPath(location.pathname);
 		}
 		return null;
 	};
@@ -64,7 +80,7 @@
 		for (const likeButton of document.querySelectorAll(
 			'[data-testid="likeBtn"]',
 		)) {
-			const container = likeButton.closest(CONTAINER_SELECTOR);
+			const container = findContainer(likeButton);
 			if (!container) {
 				continue;
 			}

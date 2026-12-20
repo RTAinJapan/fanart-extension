@@ -118,6 +118,12 @@ const collectBskyImages = (embed) => {
 			thumb: image.thumb,
 		}));
 	}
+	// 画像が5枚以上の投稿
+	if (embed.$type === "app.bsky.embed.gallery#view") {
+		return embed.items
+			.filter((item) => item.$type === "app.bsky.embed.gallery#viewImage")
+			.map((image) => ({url: image.fullsize, thumb: image.thumbnail}));
+	}
 	if (embed.$type === "app.bsky.embed.recordWithMedia#view") {
 		return collectBskyImages(embed.media);
 	}
