@@ -37,6 +37,79 @@
 			});
 		});
 
+	// 同じ画像かどうかを比べるためのキー。登録済みの URL はサイズ指定などが
+	// 違うことがある (ダッシュボードから手で登録したものなど) ので、画像の ID で比べる。
+	const imageKey = (url) => {
+		try {
+			const {hostname, pathname} = new URL(url);
+			if (hostname === "pbs.twimg.com") {
+				// /media/<ID>?format=jpg&name=large や /media/<ID>.jpg
+				const match = /^\/media\/([^/.]+)/.exec(pathname);
+				if (match) {
+					return `x:${match[1]}`;
+				}
+			}
+			if (hostname === "cdn.bsky.app") {
+				// /img/feed_fullsize/plain/<DID>/<CID>@jpeg など
+				const match = /^\/img\/[^/]+\/plain\/([^/]+)\/([^/@]+)/.exec(pathname);
+				if (match) {
+					return `bsky:${decodeURIComponent(match[1])}/${match[2]}`;
+				}
+			}
+		} catch {
+			// URL でなければそのまま比べる
+		}
+		return url;
+	};
+
+	// NodeCG に登録済みの画像のキー。GET /fan-art から定期的に取り直す。
+	const registeredKeys = new Set();
+	const isRegistered = (url) => registeredKeys.has(imageKey(url));
+	const REFRESH_INTERVAL_MS = 30 * 1000;
+
+	// ボタンごとの、投稿の画像URLを返す関数。
+	const imageGetters = new WeakMap();
+
+	const updateButton = (button) => {
+		const urls = imageGetters.get(button)?.() ?? [];
+		const registered = urls.some(isRegistered);
+		button.textContent = registered ? "✓ 登録済" : "🎨 登録";
+		button.style.opacity = registered ? "0.5" : "0.8";
+	};
+
+	const updateButtons = () => {
+		for (const button of document.querySelectorAll(`[${BUTTON_ATTR}]`)) {
+			updateButton(button);
+		}
+	};
+
+	const refreshRegistered = async () => {
+		const result = await send({type: "getRegistered"});
+		// 未設定や接続できないときは、表示を変えない
+		if (!result?.ok) {
+			return;
+		}
+		registeredKeys.clear();
+		for (const url of result.images) {
+			registeredKeys.add(imageKey(url));
+		}
+		updateButtons();
+	};
+
+	const startRefreshing = () => {
+		refreshRegistered();
+		setInterval(() => {
+			if (document.visibilityState === "visible") {
+				refreshRegistered();
+			}
+		}, REFRESH_INTERVAL_MS);
+		document.addEventListener("visibilitychange", () => {
+			if (document.visibilityState === "visible") {
+				refreshRegistered();
+			}
+		});
+	};
+
 	// ページの DOM の変化に合わせてボタンを付け直す。
 	// SPA なので、スクロールやページ遷移のたびに投稿の要素が作り直される。
 	const observe = (callback) => {
@@ -44,6 +117,8 @@
 		const run = () => {
 			scheduled = false;
 			callback();
+			// 画像が後から読み込まれることもあるので、毎回すべて見直す
+			updateButtons();
 		};
 		new MutationObserver(() => {
 			if (!scheduled) {
@@ -52,12 +127,17 @@
 			}
 		}).observe(document.body, {childList: true, subtree: true});
 		run();
+		startRefreshing();
 	};
 
 	const hasButton = (container) =>
 		container.querySelector(`[${BUTTON_ATTR}]`) !== null;
 
-	const createButton = (onClick) => {
+	/**
+	 * 登録ボタンを作る。getImageUrls は投稿の画像URLの配列を返す関数で、
+	 * そのどれかが登録済みならボタンを「登録済」の表示にする。
+	 */
+	const createButton = (onClick, getImageUrls) => {
 		const button = document.createElement("button");
 		button.setAttribute(BUTTON_ATTR, "");
 		button.type = "button";
@@ -84,12 +164,9 @@
 			event.stopPropagation();
 			onClick(button);
 		});
+		imageGetters.set(button, getImageUrls);
+		updateButton(button);
 		return button;
-	};
-
-	const markRegistered = (button) => {
-		button.textContent = "✓ 登録済";
-		button.style.opacity = "0.5";
 	};
 
 	const STYLE = `
@@ -114,6 +191,7 @@
 		}
 		.images label:has(input:checked) { border-color: #1d9bf0; background: #e8f5fd; }
 		.images img { width: 120px; height: 120px; object-fit: cover; border-radius: 4px; }
+		.images .badge { font-size: 12px; color: #2e7d32; }
 		.images .none {
 			display: flex; align-items: center; justify-content: center;
 			width: 120px; height: 120px; background: #eee; border-radius: 4px; color: #666;
@@ -149,9 +227,9 @@
 	/**
 	 * 確認ダイアログを開く。
 	 * load は {service ("x" | "bluesky"), name, userId, text, images: [{url, thumb}]} を返す (Promise 可)。
-	 * 登録に成功したら onRegistered を呼ぶ。
+	 * 登録済みの画像には印を付け、まだの画像を初めから選んでおく。
 	 */
-	const openDialog = async (load, onRegistered) => {
+	const openDialog = async (load) => {
 		const host = document.createElement("div");
 		const shadow = host.attachShadow({mode: "open"});
 		// ダイアログで入力したキーが、ページのショートカット (X の「L」でいいね など)
@@ -204,17 +282,24 @@
 		}
 		setMessage("");
 
-		const imageOptions = [...data.images, null].map((image, index) => {
+		// 初めに選んでおく画像: まだ登録していない最初の画像。全部登録済みなら最初の画像。
+		const initialImage =
+			data.images.find((image) => !isRegistered(image.url)) ?? data.images[0];
+		const imageOptions = [...data.images, null].map((image) => {
 			const radio = el("input", {
 				type: "radio",
 				name: "image",
 				value: image?.url ?? "",
-				checked: index === 0,
+				checked: image === (initialImage ?? null),
 			});
 			const preview = image
 				? el("img", {src: image.thumb ?? image.url, alt: ""})
 				: el("div", {className: "none", textContent: "画像なし"});
-			return el("label", {}, [preview, radio]);
+			const badge =
+				image && isRegistered(image.url)
+					? [el("span", {className: "badge", textContent: "✓ 登録済"})]
+					: [];
+			return el("label", {}, [preview, ...badge, radio]);
 		});
 		const nameInput = el("input", {type: "text", value: data.name});
 		const userIdInput = el("input", {type: "text", value: data.userId});
@@ -273,9 +358,13 @@
 			submitButton.disabled = true;
 			setMessage("登録しています…");
 			const result = await send({type: "register", fanArt});
+			// 登録できたときと、登録済みだったとき (409) は、登録済みとして表示する
+			if (image && (result?.ok || result?.status === 409)) {
+				registeredKeys.add(imageKey(image));
+				updateButtons();
+			}
 			if (result?.ok) {
 				setMessage("登録しました", "success");
-				onRegistered?.();
 				setTimeout(close, 800);
 				return;
 			}
@@ -302,7 +391,6 @@
 		observe,
 		hasButton,
 		createButton,
-		markRegistered,
 		openDialog,
 	};
 })();

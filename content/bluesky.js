@@ -3,7 +3,7 @@
 // 公開 API (public.api.bsky.app) からバックグラウンド経由で取る。
 
 (() => {
-	const {send, observe, hasButton, createButton, markRegistered, openDialog} =
+	const {send, observe, hasButton, createButton, openDialog} =
 		globalThis.rtaFanArt;
 
 	const POST_PATH = /^\/profile\/([^/]+)\/post\/([^/?#]+)/;
@@ -40,6 +40,14 @@
 		return {service: "bluesky", ...result.post};
 	};
 
+	// 登録済みかどうかの表示用に、画面に出ている投稿の画像URLを集める。
+	// 表示はサムネイル (feed_thumbnail) だが、登録するフルサイズの URL とは
+	// 同じ画像 ID なので、そのまま比べられる。アイコン (avatar) は除く。
+	const imageUrls = (container) =>
+		[...container.querySelectorAll('img[src*="cdn.bsky.app/img/feed_"]')].map(
+			(img) => img.src,
+		);
+
 	// いいねボタンから親をたどって、返信ボタンも含む要素 (アクション欄) を探す。
 	const findActionRow = (likeButton, container) => {
 		let element = likeButton.parentElement;
@@ -65,12 +73,10 @@
 				continue;
 			}
 			row.append(
-				createButton((button) => {
-					openDialog(
-						() => load(container),
-						() => markRegistered(button),
-					);
-				}),
+				createButton(
+					() => openDialog(() => load(container)),
+					() => imageUrls(container),
+				),
 			);
 		}
 	};

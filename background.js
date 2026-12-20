@@ -22,13 +22,17 @@ const readError = async (res) => {
 	return `HTTP ${res.status}`;
 };
 
-const register = async (fanArt) => {
+// NodeCG の URL が設定済みで、そのホストへのアクセスが許可されていれば URL を返す。
+// そうでなければ、設定画面へ案内するためのエラーを返す。
+const getUsableNodecgUrl = async () => {
 	const nodecgUrl = await getNodecgUrl();
 	if (!nodecgUrl) {
 		return {
-			ok: false,
-			needsSetup: true,
-			message: "NodeCG の URL が設定されていません",
+			error: {
+				ok: false,
+				needsSetup: true,
+				message: "NodeCG の URL が設定されていません",
+			},
 		};
 	}
 	// 許可が無いと、POST は NodeCG に届いて登録されるのにレスポンスが CORS で
@@ -39,10 +43,38 @@ const register = async (fanArt) => {
 	});
 	if (!granted) {
 		return {
-			ok: false,
-			needsSetup: true,
-			message: `${nodecgUrl} へのアクセスが許可されていません。設定画面で保存し直してください`,
+			error: {
+				ok: false,
+				needsSetup: true,
+				message: `${nodecgUrl} へのアクセスが許可されていません。設定画面で保存し直してください`,
+			},
 		};
+	}
+	return {nodecgUrl};
+};
+
+// 登録済みの画像URLの一覧。
+const getRegistered = async () => {
+	const {nodecgUrl, error} = await getUsableNodecgUrl();
+	if (error) {
+		return error;
+	}
+	try {
+		const res = await fetch(new URL(API_PATH, nodecgUrl));
+		if (!res.ok) {
+			return {ok: false, status: res.status, message: await readError(res)};
+		}
+		const body = await res.json();
+		return {ok: true, images: Array.isArray(body.images) ? body.images : []};
+	} catch (error) {
+		return {ok: false, message: String(error)};
+	}
+};
+
+const register = async (fanArt) => {
+	const {nodecgUrl, error} = await getUsableNodecgUrl();
+	if (error) {
+		return error;
 	}
 	let res;
 	try {
@@ -118,6 +150,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 		switch (message?.type) {
 			case "register":
 				return register(message.fanArt);
+			case "getRegistered":
+				return getRegistered();
 			case "bsky:getPost":
 				return {ok: true, post: await getBskyPost(message)};
 			case "openOptions":

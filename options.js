@@ -27,8 +27,13 @@ const testConnection = async (origin) => {
 			);
 		}
 		const body = await res.json();
+		if (!Array.isArray(body.images)) {
+			throw new Error(
+				"rtainjapan-layouts が古いため、登録済みの表示が使えません",
+			);
+		}
 		setStatus(
-			`保存しました。NodeCG に接続できました (登録済みのツイート: ${body.count}件)`,
+			`保存しました。NodeCG に接続できました (登録済みの画像: ${body.images.length}件)`,
 			"success",
 		);
 	} catch (error) {

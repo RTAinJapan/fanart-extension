@@ -2,7 +2,7 @@
 // 登録ボタンを付ける。X には API が無いので、画面の DOM から情報を読む。
 
 (() => {
-	const {textOf, observe, hasButton, createButton, markRegistered, openDialog} =
+	const {textOf, observe, hasButton, createButton, openDialog} =
 		globalThis.rtaFanArt;
 
 	// 引用ツイートは article の中の div[role="link"] に入っている。
@@ -17,6 +17,25 @@
 		const url = new URL(src);
 		url.searchParams.set("name", "large");
 		return url.toString();
+	};
+
+	// ツイート自身の画像 (引用元を除く)。
+	const ownImages = (article) => {
+		const seen = new Set();
+		const images = [];
+		for (const img of article.querySelectorAll(
+			'[data-testid="tweetPhoto"] img',
+		)) {
+			if (!isOwn(article, img) || !img.src.includes("pbs.twimg.com/media/")) {
+				continue;
+			}
+			const url = toLargeImageUrl(img.src);
+			if (!seen.has(url)) {
+				seen.add(url);
+				images.push({url, thumb: img.src});
+			}
+		}
+		return images;
 	};
 
 	const extract = (article) => {
@@ -40,22 +59,7 @@
 		].find((element) => isOwn(article, element));
 		const text = textElement ? textOf(textElement).trim() : "";
 
-		const seen = new Set();
-		const images = [];
-		for (const img of article.querySelectorAll(
-			'[data-testid="tweetPhoto"] img',
-		)) {
-			if (!isOwn(article, img) || !img.src.includes("pbs.twimg.com/media/")) {
-				continue;
-			}
-			const url = toLargeImageUrl(img.src);
-			if (!seen.has(url)) {
-				seen.add(url);
-				images.push({url, thumb: img.src});
-			}
-		}
-
-		return {service: "x", name, userId, text, images};
+		return {service: "x", name, userId, text, images: ownImages(article)};
 	};
 
 	const attach = () => {
@@ -69,12 +73,10 @@
 				continue;
 			}
 			group.append(
-				createButton((button) => {
-					openDialog(
-						() => extract(article),
-						() => markRegistered(button),
-					);
-				}),
+				createButton(
+					() => openDialog(() => extract(article)),
+					() => ownImages(article).map((image) => image.url),
+				),
 			);
 		}
 	};
